@@ -1,0 +1,60 @@
+{
+  "name": "tari-cipherseed",
+  "version": "0.1.0",
+  "description": "Tari's official CipherSeed recovery-phrase format and Ristretto account-key derivation, ported byte-for-byte to TypeScript -- encipher/decipher a 24-word recovery phrase and derive account keys from it, interoperable with the official Tari wallet daemon/Aurora/desktop wallet.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
+  },
+  "keywords": [
+    "tari",
+    "tari-ootle",
+    "cipherseed",
+    "seed",
+    "mnemonic",
+    "recovery-phrase",
+    "key-derivation",
+    "ristretto",
+    "blake2b",
+    "wallet"
+  ],
+  "author": "",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chironbuilds/tari-cipherseed"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.2.0",
+    "@noble/hashes": "^2.2.0",
+    "hash-wasm": "^4.12.0"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
