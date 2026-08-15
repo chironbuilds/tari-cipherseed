@@ -42,7 +42,7 @@
   "license": "BSD-3-Clause",
   "repository": {
     "type": "git",
-    "url": "https://github.com/chironbuilds/tari-cipherseed"
+    "url": "git+https://github.com/chironbuilds/tari-cipherseed.git"
   },
   "dependencies": {
     "@noble/ciphers": "^2.2.0",

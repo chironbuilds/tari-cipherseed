@@ -40,14 +40,14 @@ const { ownerSecret, viewSecret } = deriveAccountKeys(recovered.entropy, 0);
 
 - `createWalletSeed(): Promise<{ seed: WalletSeed; mnemonic: string }>` — generate a new random
   seed and its 24-word mnemonic.
-- `importWalletSeed(mnemonic: string, passphrase?: string): Promise<WalletSeed>` — parse and
-  decrypt a mnemonic back into a `WalletSeed`. Throws `InvalidRecoveryPhraseError` on a bad
-  checksum, unknown word, wrong word count, or (if a passphrase was set) MAC failure.
+- `importWalletSeed(mnemonic: string): Promise<WalletSeed>` — parse and decrypt a mnemonic back
+  into a `WalletSeed`. Throws `InvalidRecoveryPhraseError` on a bad checksum, unknown word, wrong
+  word count, or MAC failure.
 - `isPlausibleMnemonic(mnemonic: string): boolean` — cheap, synchronous shape/checksum check
   (word count, wordlist membership, CRC32) that doesn't require the Argon2d pass — useful for
   live input validation before running the full (slower) `importWalletSeed`.
-- `seedToMnemonic(seed: WalletSeed, passphrase?: string): Promise<string>` — re-derive the
-  mnemonic for an already-decrypted seed (e.g. for a "reveal recovery phrase" UI).
+- `seedToMnemonic(seed: WalletSeed): Promise<string>` — re-derive the mnemonic for an
+  already-decrypted seed (e.g. for a "reveal recovery phrase" UI).
 - `randomWalletSeed(): WalletSeed` — generate seed material without encoding it to a mnemonic.
 - `encipherSeed(seed: WalletSeed, passphrase?: string): Promise<Uint8Array>` /
   `decipherSeed(bytes: Uint8Array, passphrase?: string): Promise<WalletSeed>` — the raw 33-byte
@@ -65,8 +65,12 @@ const { ownerSecret, viewSecret } = deriveAccountKeys(recovered.entropy, 0);
   `KEY_MANAGER_DOMAIN_VERSION`, `crc32` — exposed for deriving a *different* key branch/label
   under Tari's `KeyManagerDomain` than the account/view-only pair `deriveAccountKeys` covers.
 
-If no passphrase is given, Tari's documented default (`"TARI_CIPHER_SEED"`) is used — matching
-the behavior of a wallet that never asked the user to set one.
+`encipherSeed`/`decipherSeed` accept an optional passphrase; if omitted, Tari's documented default
+(`"TARI_CIPHER_SEED"`) is used, matching a wallet that never asked the user to set one. The
+higher-level `createWalletSeed`/`importWalletSeed`/`seedToMnemonic` always use that default and
+don't take a passphrase argument — a phrase created elsewhere *with* a custom seed passphrase
+will fail to decrypt via `importWalletSeed` (with a clear `InvalidRecoveryPhraseError`, not a
+silent wrong result). Call `decipherSeed(bytes, passphrase)` directly if you need to support one.
 
 ## Format notes
 

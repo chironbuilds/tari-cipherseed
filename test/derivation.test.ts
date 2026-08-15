@@ -66,6 +66,12 @@ describe("deriveAccountKeys", () => {
     }
   });
 
+  it("rejects a negative or non-integer index instead of silently deriving a bogus key", () => {
+    expect(() => deriveAccountKeys(entropyA, -1)).toThrow(RangeError);
+    expect(() => deriveAccountKeys(entropyA, 1.5)).toThrow(RangeError);
+    expect(() => deriveAccountKeys(entropyA, NaN)).toThrow(RangeError);
+  });
+
   it("matches a golden vector generated from the real tari-ootle/tari-crypto crates", () => {
     // Same fixture as scripts/test-crypto.ts's "default passphrase" vector.
     const entropy = hexToBytes("3d78714125ebc4cf12d7063bc5e0c12a");

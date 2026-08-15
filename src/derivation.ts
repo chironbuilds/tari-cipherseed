@@ -49,6 +49,9 @@ export interface DerivedAccountKeys {
 
 /** `entropy` is the 16-byte CipherSeed entropy (see cipherSeed.ts), not the raw seed/mnemonic. */
 export function deriveAccountKeys(entropy: Uint8Array, index: number): DerivedAccountKeys {
+  if (!Number.isInteger(index) || index < 0 || index > Number.MAX_SAFE_INTEGER) {
+    throw new RangeError(`Account index must be a non-negative safe integer, got ${index}.`);
+  }
   return {
     ownerSecret: deriveScalar(entropy, "account", index),
     viewSecret: deriveScalar(entropy, "view_only_key", index),
