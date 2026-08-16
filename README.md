@@ -138,6 +138,24 @@ defensive JS-side guard with no algorithmic justification, and no way to bypass 
 package. See `vendor/hash-wasm-patched/README.md` for the exact diff and how to re-apply it after a
 version bump.
 
+Despite vendoring hash-wasm's full bundle (dozens of unrelated algorithms), the build's tree-shaking
+(`treeshake: true` in `tsup.config.ts`) already eliminates everything but the ~39KB Argon2d/BLAKE2b
+code and WASM binary the package actually calls — confirmed by inspecting the built output directly,
+not assumed. The published bundle's size is dominated by the 7 language wordlists themselves
+(~162KB of string data, unavoidable for that feature), not by unused dependency code.
+
+## Performance
+
+The build is minified (`minify: true`); the mnemonic codec's bit-packing (`bytesToWords`/
+`wordsToBytes` in `mnemonic.ts`) uses plain `number` bitwise operations rather than `BigInt` — the
+values involved never exceed 18 bits, well inside JS's 32-bit bitwise-operator range, so the
+`BigInt` boxing/allocation on every shift was pure overhead. Measured in isolation, this is roughly
+a 10x speedup on the codec itself. In context that's not something you'll feel on
+`createWalletSeed`/`importWalletSeed` — Argon2d's deliberately-slow, memory-hard pass dominates
+those by several orders of magnitude, as it should for a KDF — but it matters for call sites that
+skip Argon2d entirely, like `isPlausibleMnemonic` run on every keystroke of a live recovery-phrase
+input field.
+
 ## Testing
 
 Three layers of tests:

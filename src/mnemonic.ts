@@ -109,23 +109,28 @@ export function detectMnemonicLanguage(words: string[]): MnemonicLanguage {
   throw new UnknownMnemonicLanguageError("Could not detect a single consistent language for these words.");
 }
 
+// bytesToWords/wordsToBytes accumulate at most 8 (a byte) + 10 (leftover below BITS_PER_WORD) = 18,
+// or 11 (a word) + 7 (leftover below 8) = 18 bits in `rest` before draining — comfortably inside
+// JS's 32-bit bitwise-operator range, so plain `number`s are used instead of `BigInt`, which would
+// otherwise allocate a boxed value on every single bit shift in what's a fairly hot loop (33 bytes
+// / 24 words, run for every encipher, decipher, and language-detection candidate).
 export function bytesToWords(bytes: Uint8Array, language: MnemonicLanguage = "english"): string[] {
   if ((bytes.length * 8) % BITS_PER_WORD !== 0) {
     throw new Error(`Internal error: ${bytes.length} bytes does not pack into a whole number of words`);
   }
   const wordlist = WORDLISTS[language];
-  let rest = 0n;
+  let rest = 0;
   let restBits = 0;
   const words: string[] = [];
   for (const byte of bytes) {
-    rest |= BigInt(byte) << BigInt(restBits);
+    rest |= byte << restBits;
     restBits += 8;
     while (restBits >= BITS_PER_WORD) {
-      const index = Number(rest & 0x7ffn);
+      const index = rest & 0x7ff;
       const word = wordlist[index];
       if (word === undefined) throw new Error(`Internal error: wordlist index ${index} out of range`);
       words.push(word);
-      rest >>= BigInt(BITS_PER_WORD);
+      rest >>>= BITS_PER_WORD;
       restBits -= BITS_PER_WORD;
     }
   }
@@ -139,16 +144,16 @@ export function wordsToBytes(words: string[], language: MnemonicLanguage = "engl
     throw new Error(`Internal error: ${words.length} words does not pack into a whole number of bytes`);
   }
   const bytes: number[] = [];
-  let rest = 0n;
+  let rest = 0;
   let restBits = 0;
   for (const rawWord of words) {
     const index = findMnemonicIndexFromWord(rawWord, language);
     if (index === undefined) throw new Error(`"${rawWord}" is not a valid recovery-phrase word in ${language}`);
-    rest |= BigInt(index) << BigInt(restBits);
+    rest |= index << restBits;
     restBits += BITS_PER_WORD;
     while (restBits >= 8) {
-      bytes.push(Number(rest & 0xffn));
-      rest >>= 8n;
+      bytes.push(rest & 0xff);
+      rest >>>= 8;
       restBits -= 8;
     }
   }
