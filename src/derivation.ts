@@ -47,8 +47,13 @@ export interface DerivedAccountKeys {
   viewSecret: Uint8Array;
 }
 
+const CIPHER_SEED_ENTROPY_BYTES = 16;
+
 /** `entropy` is the 16-byte CipherSeed entropy (see cipherSeed.ts), not the raw seed/mnemonic. */
 export function deriveAccountKeys(entropy: Uint8Array, index: number): DerivedAccountKeys {
+  if (entropy.length !== CIPHER_SEED_ENTROPY_BYTES) {
+    throw new RangeError(`entropy must be ${CIPHER_SEED_ENTROPY_BYTES} bytes, got ${entropy.length}.`);
+  }
   if (!Number.isInteger(index) || index < 0 || index > Number.MAX_SAFE_INTEGER) {
     throw new RangeError(`Account index must be a non-negative safe integer, got ${index}.`);
   }

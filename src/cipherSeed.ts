@@ -9,12 +9,14 @@
 // ("TARI_CIPHER_SEED", used whenever no passphrase is set) rather than exposing a seed-specific
 // passphrase as a secret separate from the wallet's unlock password. Importing a phrase that was
 // created elsewhere WITH a custom seed passphrase will fail to decrypt here with a clear error.
-import { argon2d } from "hash-wasm";
 import { chacha20 } from "@noble/ciphers/chacha.js";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { crc32 } from "./crc32";
 import { keyManagerDomainHasher } from "./domainHash";
-import { bytesToWords, wordsToBytes } from "./mnemonic";
+import { type MnemonicLanguage, bytesToWords, detectMnemonicLanguage, wordsToBytes } from "./mnemonic";
+// Vendored, minimally patched: upstream hash-wasm rejects a zero-length Argon2 password, which
+// Tari's CipherSeed format allows explicitly. See vendor/hash-wasm-patched/README.md.
+import { argon2d } from "../vendor/hash-wasm-patched/index.esm.js";
 
 const VERSION = 2;
 const BIRTHDAY_BYTES = 2;
@@ -49,6 +51,22 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
   return diff === 0;
+}
+
+/** Validates the public-API boundary shape of a caller-supplied `WalletSeed` before it's used to derive or
+ * encrypt anything. Without this, wrong-length entropy/salt silently changes the enciphered blob's length
+ * (rejected downstream, opaquely) and an out-of-range birthday is silently truncated by `u16le` rather than
+ * rejected outright. */
+function assertValidWalletSeed(seed: WalletSeed): void {
+  if (seed.entropy.length !== ENTROPY_BYTES) {
+    throw new Error(`Invalid WalletSeed: entropy must be ${ENTROPY_BYTES} bytes, got ${seed.entropy.length}.`);
+  }
+  if (seed.salt.length !== MAIN_SALT_BYTES) {
+    throw new Error(`Invalid WalletSeed: salt must be ${MAIN_SALT_BYTES} bytes, got ${seed.salt.length}.`);
+  }
+  if (!Number.isInteger(seed.birthday) || seed.birthday < 0 || seed.birthday > 0xffff) {
+    throw new Error(`Invalid WalletSeed: birthday must be an integer in [0, 65535] (u16), got ${seed.birthday}.`);
+  }
 }
 
 function randomBirthday(): number {
@@ -96,6 +114,7 @@ function applyStreamCipher(data: Uint8Array, encryptionKey: Uint8Array, salt: Ui
 
 /** Enciphers a seed into the 33-byte blob that gets encoded as the 24-word recovery phrase. */
 export async function encipherSeed(seed: WalletSeed, passphrase: string = DEFAULT_PASSPHRASE): Promise<Uint8Array> {
+  assertValidWalletSeed(seed);
   const { encryptionKey, macKey } = await deriveKeys(passphrase, seed.salt);
   const birthdayBytes = u16le(seed.birthday);
   const mac = generateMac(VERSION, birthdayBytes, seed.entropy, seed.salt, macKey);
@@ -147,23 +166,28 @@ export async function decipherSeed(enciphered: Uint8Array, passphrase: string = 
 
 // ---- Higher-level API used by background/index.ts ----
 
-export async function createWalletSeed(): Promise<{ seed: WalletSeed; mnemonic: string }> {
+export async function createWalletSeed(
+  language: MnemonicLanguage = "english",
+): Promise<{ seed: WalletSeed; mnemonic: string }> {
   const seed = randomWalletSeed();
   const enciphered = await encipherSeed(seed);
-  return { seed, mnemonic: bytesToWords(enciphered).join(" ") };
+  return { seed, mnemonic: bytesToWords(enciphered, language).join(" ") };
 }
 
+/** Parses and decrypts a 24-word recovery phrase in any of Tari's 7 supported languages — the language is
+ * auto-detected from the words themselves (see `detectMnemonicLanguage`), matching upstream's default
+ * `from_mnemonic` behavior rather than requiring the caller to know which language a phrase was created in. */
 export async function importWalletSeed(mnemonic: string): Promise<WalletSeed> {
-  const words = mnemonic
-    .trim()
-    .split(/\s+/)
-    .map((w) => w.toLowerCase());
+  const words = mnemonic.trim().split(/\s+/);
   if (words.length !== 24) throw new InvalidRecoveryPhraseError("Recovery phrase must be exactly 24 words.");
   let enciphered: Uint8Array;
   try {
-    enciphered = wordsToBytes(words);
+    const language = detectMnemonicLanguage(words);
+    enciphered = wordsToBytes(words, language);
   } catch {
-    throw new InvalidRecoveryPhraseError("Recovery phrase contains a word that isn't in the wordlist.");
+    throw new InvalidRecoveryPhraseError(
+      "Recovery phrase contains a word that isn't in any supported language's wordlist, or mixes words from more than one language.",
+    );
   }
   return decipherSeed(enciphered);
 }
@@ -171,16 +195,14 @@ export async function importWalletSeed(mnemonic: string): Promise<WalletSeed> {
 /** Fast, synchronous, passphrase-independent structural check (word count, wordlist membership,
  * version, CRC32) for live input feedback while the user types/pastes — does not run the
  * expensive Argon2d pass, so it can't detect a wrong-but-well-formed phrase (that's what
- * `importWalletSeed` is for, on actual submit). */
+ * `importWalletSeed` is for, on actual submit). Language is auto-detected, same as `importWalletSeed`. */
 export function isPlausibleMnemonic(mnemonic: string): boolean {
-  const words = mnemonic
-    .trim()
-    .split(/\s+/)
-    .map((w) => w.toLowerCase());
+  const words = mnemonic.trim().split(/\s+/);
   if (words.length !== 24) return false;
   let enciphered: Uint8Array;
   try {
-    enciphered = wordsToBytes(words);
+    const language = detectMnemonicLanguage(words);
+    enciphered = wordsToBytes(words, language);
   } catch {
     return false;
   }
@@ -193,14 +215,15 @@ export function isPlausibleMnemonic(mnemonic: string): boolean {
 /** Deterministically re-enciphers a stored seed back into the same mnemonic shown at creation
  * time — reproducible only because `serializeSeed` persists `salt`/`birthday` too, not just
  * `entropy`; a freshly-random salt would produce a different-looking (but equally valid) phrase. */
-export async function seedToMnemonic(seed: WalletSeed): Promise<string> {
+export async function seedToMnemonic(seed: WalletSeed, language: MnemonicLanguage = "english"): Promise<string> {
   const enciphered = await encipherSeed(seed);
-  return bytesToWords(enciphered).join(" ");
+  return bytesToWords(enciphered, language).join(" ");
 }
 
 const SERIALIZED_SEED_BYTES = 1 + BIRTHDAY_BYTES + ENTROPY_BYTES + MAIN_SALT_BYTES; // 24
 
 export function serializeSeed(seed: WalletSeed): Uint8Array {
+  assertValidWalletSeed(seed);
   return concatBytes(new Uint8Array([VERSION]), u16le(seed.birthday), seed.entropy, seed.salt);
 }
 

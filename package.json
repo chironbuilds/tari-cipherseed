@@ -1,6 +1,6 @@
 {
   "name": "tari-cipherseed",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tari's official CipherSeed recovery-phrase format and Ristretto account-key derivation, ported byte-for-byte to TypeScript -- encipher/decipher a 24-word recovery phrase and derive account keys from it, interoperable with the official Tari wallet daemon/Aurora/desktop wallet.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -46,8 +46,7 @@
   },
   "dependencies": {
     "@noble/ciphers": "^2.2.0",
-    "@noble/hashes": "^2.2.0",
-    "hash-wasm": "^4.12.0"
+    "@noble/hashes": "^2.2.0"
   },
   "devDependencies": {
     "tsup": "^8.5.0",
